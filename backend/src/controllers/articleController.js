@@ -1,5 +1,6 @@
 const pool = require("../config/db");
 const crypto = require("crypto");
+const sanitizeContent = require("../utils/sanitize");
 
 // GET ALL PUBLISHED ARTICLES
 exports.getArticles = async (req, res) => {
@@ -180,6 +181,8 @@ exports.createArticle = async (req, res) => {
             ? new Date()
             : null;
 
+        const safeContent = sanitizeContent(content);
+
         const [result] = await connection.execute(
             `INSERT INTO articles
             (title, slug, content, image_url, category_id,
@@ -188,7 +191,7 @@ exports.createArticle = async (req, res) => {
             [
                 title.trim(),
                 slug,
-                content,
+                safeContent,
                 image_url || null,
                 category_id,
                 req.user.id,
@@ -304,6 +307,8 @@ exports.updateArticle = async (req, res) => {
             ? oldArticle.published_at || new Date()
             : null;
 
+        const safeContent = sanitizeContent(content);
+
         await connection.execute(
             `UPDATE articles
              SET title = ?,
@@ -315,7 +320,7 @@ exports.updateArticle = async (req, res) => {
              WHERE id = ?`,
             [
                 title.trim(),
-                content.trim(),
+                safeContent,
                 category_id,
                 image_url || null,
                 status,
@@ -337,7 +342,7 @@ exports.updateArticle = async (req, res) => {
                 JSON.stringify(oldArticle),
                 JSON.stringify({
                     title,
-                    content,
+                    content: safeContent,
                     category_id,
                     image_url,
                     status

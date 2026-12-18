@@ -17,16 +17,19 @@ const { body, validationResult } = require("express-validator");
 const router = express.Router();
 
 const validateArticle = [
-    body("title")
-        .isString()
-        .trim()
-        .notEmpty()
-        .isLength({ max: 255 }),
+  body("title")
+    .isString()
+    .trim()
+    .notEmpty()
+    .isLength({ min: 5, max: 255 })
+    .withMessage("Title must be between 5 and 255 characters"),
 
     body("content")
-        .isString()
-        .trim()
-        .notEmpty(),
+    .isString()
+    .trim()
+    .notEmpty()
+    .isLength({ max: 50000 })
+    .withMessage("Article content is too large"),
 
     body("category_id")
         .isInt({ min: 1 })

@@ -2,7 +2,7 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
-require("dotenv").config();
+require("dotenv").config({ quiet: true });
 
 // Validate required environment variables
 if (
@@ -20,10 +20,29 @@ const categoryRoutes = require("./routes/categoryRoutes");
 const app = express();
 
 // Security middleware
-app.use(helmet());
+app.use(
+    helmet({
+        contentSecurityPolicy: {
+            directives: {
+                defaultSrc: ["'self'"],
+                scriptSrc: ["'self'"],
+                styleSrc: ["'self'"],
+                imgSrc: ["'self'", "https:", "data:"],
+                objectSrc: ["'none'"],
+                frameAncestors: ["'none'"]
+            }
+        }
+    })
+);
+
+const allowedOrigins = process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS
+        .split(",")
+        .map(origin => origin.trim())
+    : ["http://localhost:5173"];
 
 app.use(cors({
-    origin: "http://localhost:5173",
+    origin: allowedOrigins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true
 }));
@@ -66,7 +85,23 @@ app.get("/health", async (req, res) => {
         });
     }
 });
+// Handle unknown routes
+app.use((req, res) => {
+    res.status(404).json({
+        success: false,
+        message: "Route not found"
+    });
+});
 
+// Centralized error handler
+app.use((err, req, res, next) => {
+    console.error("Application error:", err.message);
+
+    res.status(500).json({
+        success: false,
+        message: "Internal server error"
+    });
+});
 // Server
 const PORT = process.env.PORT || 5000;
 
