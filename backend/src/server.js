@@ -1,9 +1,18 @@
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
+const rateLimit = require("express-rate-limit");
 require("dotenv").config();
 
+
+if (
+    !process.env.JWT_SECRET ||
+    process.env.JWT_SECRET.length < 32
+) {
+    throw new Error("JWT_SECRET must be configured securely");
+}
 const pool = require("./config/db");
+const authRoutes = require("./routes/authRoutes");
 
 const app = express();
 
@@ -17,6 +26,22 @@ app.use(cors({
 }));
 
 app.use(express.json({ limit: "100kb" }));
+
+// Login rate limiter
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many login attempts. Try again later."
+    }
+});
+
+// Routes
+app.use("/api/auth/login", loginLimiter);
+app.use("/api/auth", authRoutes);
 
 // Health check
 app.get("/health", async (req, res) => {
@@ -45,5 +70,7 @@ if (require.main === module) {
         console.log(`Server running on port ${PORT}`);
     });
 }
+
+
 
 module.exports = app;
