@@ -4,15 +4,18 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 require("dotenv").config();
 
-
+// Validate required environment variables
 if (
     !process.env.JWT_SECRET ||
     process.env.JWT_SECRET.length < 32
 ) {
     throw new Error("JWT_SECRET must be configured securely");
 }
+
 const pool = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
+const articleRoutes = require("./routes/articleRoutes");
+const categoryRoutes = require("./routes/categoryRoutes");
 
 const app = express();
 
@@ -42,6 +45,8 @@ const loginLimiter = rateLimit({
 // Routes
 app.use("/api/auth/login", loginLimiter);
 app.use("/api/auth", authRoutes);
+app.use("/api/articles", articleRoutes);
+app.use("/api/categories", categoryRoutes);
 
 // Health check
 app.get("/health", async (req, res) => {
@@ -70,7 +75,5 @@ if (require.main === module) {
         console.log(`Server running on port ${PORT}`);
     });
 }
-
-
 
 module.exports = app;
