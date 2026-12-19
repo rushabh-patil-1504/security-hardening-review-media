@@ -149,7 +149,7 @@ exports.getArticleBySlug = async (req, res) => {
 exports.createArticle = async (req, res) => {
     let connection;
     let transactionStarted = false;
-
+    let requestHash;
     try {
         const {
             title,
@@ -201,11 +201,10 @@ exports.createArticle = async (req, res) => {
             status
         };
 
-        const requestHash = crypto
-            .createHash("sha256")
-            .update(JSON.stringify(requestData))
-            .digest("hex");
-
+        requestHash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify(requestData))
+    .digest("hex");
         connection = await pool.getConnection();
 
         await connection.beginTransaction();
