@@ -79,6 +79,7 @@ app.get("/health", async (req, res) => {
         });
 
     } catch (error) {
+          console.error("Database connection error:", error);
         res.status(503).json({
             success: false,
             message: "Service unavailable"
@@ -111,8 +112,11 @@ if (require.main === module) {
     server = app.listen(PORT, "0.0.0.0", () => {
         console.log(`Server running on port ${PORT}`);
     });
+
+    server.on("error", (error) => {
+        console.error("Server startup failed:", error);
+        process.exit(1);
+    });
 }
-
-
 
 module.exports = app;
