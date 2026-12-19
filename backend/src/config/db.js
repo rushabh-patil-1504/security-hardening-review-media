@@ -13,8 +13,11 @@ const pool = mysql.createPool({
     queueLimit: 0,
 
     ssl: process.env.DB_SSL === "true"
-        ? { rejectUnauthorized: false }
-        : undefined
+    ? {
+        ca: process.env.DB_CA_CERT.replace(/\\n/g, "\n"),
+        rejectUnauthorized: true
+    }
+    : undefined
 });
 
 module.exports = pool;
