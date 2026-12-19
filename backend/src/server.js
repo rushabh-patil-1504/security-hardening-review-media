@@ -105,10 +105,14 @@ app.use((err, req, res, next) => {
 // Server
 const PORT = process.env.PORT || 5000;
 
+let server;
+
 if (require.main === module) {
-    app.listen(PORT, () => {
+    server = app.listen(PORT, "0.0.0.0", () => {
         console.log(`Server running on port ${PORT}`);
     });
 }
+
+
 
 module.exports = app;
