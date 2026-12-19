@@ -144,9 +144,11 @@ exports.getArticleBySlug = async (req, res) => {
 };
 
 
-// CREATE ARTICLE
+
+// CREATE ARTICLE WITH IDEMPOTENCY
 exports.createArticle = async (req, res) => {
-    const connection = await pool.getConnection();
+    let connection;
+    let transactionStarted = false;
 
     try {
         const {
@@ -157,15 +159,71 @@ exports.createArticle = async (req, res) => {
             status = "draft"
         } = req.body;
 
-        if (!["draft", "published"].includes(status)) {
+        // Validate idempotency key
+        const idempotencyKey = req.get("Idempotency-Key");
+
+        if (
+            typeof idempotencyKey !== "string" ||
+            idempotencyKey.length < 8 ||
+            idempotencyKey.length > 255
+        ) {
             return res.status(400).json({
                 success: false,
-                message: "Invalid article status"
+                message: "A valid Idempotency-Key header is required"
             });
         }
 
-        await connection.beginTransaction();
+        // Validate article data
+        if (
+            typeof title !== "string" ||
+            !title.trim() ||
+            typeof content !== "string" ||
+            !content.trim() ||
+            !Number.isSafeInteger(Number(category_id)) ||
+            Number(category_id) < 1 ||
+            !["draft", "published"].includes(status)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid article data"
+            });
+        }
 
+        const normalizedCategoryId = Number(category_id);
+        const safeContent = sanitizeContent(content);
+
+        // Generate request hash
+        const requestData = {
+            title: title.trim(),
+            content: safeContent,
+            category_id: normalizedCategoryId,
+            image_url: image_url || null,
+            status
+        };
+
+        const requestHash = crypto
+            .createHash("sha256")
+            .update(JSON.stringify(requestData))
+            .digest("hex");
+
+        connection = await pool.getConnection();
+
+        await connection.beginTransaction();
+        transactionStarted = true;
+
+        // Register the idempotency key
+        await connection.execute(
+            `INSERT INTO idempotency_requests
+             (user_id, idempotency_key, request_hash)
+             VALUES (?, ?, ?)`,
+            [
+                req.user.id,
+                idempotencyKey,
+                requestHash
+            ]
+        );
+
+        // Generate unique slug
         const baseSlug = title
             .normalize("NFKD")
             .toLowerCase()
@@ -181,30 +239,30 @@ exports.createArticle = async (req, res) => {
             ? new Date()
             : null;
 
-        const safeContent = sanitizeContent(content);
-
+        // Create article
         const [result] = await connection.execute(
             `INSERT INTO articles
-            (title, slug, content, image_url, category_id,
-             author_id, status, published_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+             (title, slug, content, image_url, category_id,
+              author_id, status, published_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
-                title.trim(),
+                requestData.title,
                 slug,
                 safeContent,
-                image_url || null,
-                category_id,
+                requestData.image_url,
+                normalizedCategoryId,
                 req.user.id,
                 status,
                 publishedAt
             ]
         );
 
+        // Audit logging
         await connection.execute(
             `INSERT INTO audit_logs
-            (user_id, action, table_name, record_id,
-             previous_value, new_value)
-            VALUES (?, ?, ?, ?, ?, ?)`,
+             (user_id, action, table_name, record_id,
+              previous_value, new_value)
+             VALUES (?, ?, ?, ?, ?, ?)`,
             [
                 req.user.id,
                 "CREATE",
@@ -212,37 +270,120 @@ exports.createArticle = async (req, res) => {
                 result.insertId,
                 null,
                 JSON.stringify({
-                    title,
-                    category_id,
+                    title: requestData.title,
+                    category_id: normalizedCategoryId,
                     status
                 })
             ]
         );
 
-        await connection.commit();
-
-        res.status(201).json({
+        // Prepare original response
+        const responseBody = {
             success: true,
             message: "Article created successfully",
             articleId: result.insertId,
             slug
-        });
+        };
+
+        // Save response against idempotency key
+        await connection.execute(
+            `UPDATE idempotency_requests
+             SET response_status = ?, response_body = ?
+             WHERE user_id = ? AND idempotency_key = ?`,
+            [
+                201,
+                JSON.stringify(responseBody),
+                req.user.id,
+                idempotencyKey
+            ]
+        );
+
+        await connection.commit();
+        transactionStarted = false;
+
+        return res.status(201).json(responseBody);
 
     } catch (error) {
-        await connection.rollback();
+
+        if (transactionStarted && connection) {
+            await connection.rollback();
+            transactionStarted = false;
+        }
+
+        // Handle duplicate idempotency key
+        if (error.code === "ER_DUP_ENTRY") {
+            try {
+                const [existingRequests] = await pool.execute(
+                    `SELECT request_hash, response_status, response_body
+                     FROM idempotency_requests
+                     WHERE user_id = ? AND idempotency_key = ?`,
+                    [
+                        req.user.id,
+                        req.get("Idempotency-Key")
+                    ]
+                );
+
+                if (existingRequests.length === 0) {
+                    return res.status(500).json({
+                        success: false,
+                        message: "Unable to verify previous request"
+                    });
+                }
+
+                const existing = existingRequests[0];
+
+                // Same key but different request data
+                if (existing.request_hash !== requestHash) {
+                    return res.status(409).json({
+                        success: false,
+                        message: "Idempotency key already used with different data"
+                    });
+                }
+
+                let savedResponse = existing.response_body;
+
+                if (typeof savedResponse === "string") {
+                    savedResponse = JSON.parse(savedResponse);
+                }
+
+                if (!existing.response_status || !savedResponse) {
+                    return res.status(503).json({
+                        success: false,
+                        message: "Previous request is not yet available. Retry shortly."
+                    });
+                }
+
+                // Return original response without creating another article
+                return res
+                    .status(existing.response_status)
+                    .json(savedResponse);
+
+            } catch (duplicateError) {
+                console.error(
+                    "Idempotency verification error:",
+                    duplicateError.message
+                );
+
+                return res.status(500).json({
+                    success: false,
+                    message: "Unable to process repeated request"
+                });
+            }
+        }
 
         console.error("Create article error:", error.message);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Unable to create article"
         });
 
     } finally {
-        connection.release();
+        if (connection) {
+            connection.release();
+        }
     }
 };
-
 
 // UPDATE ARTICLE
 exports.updateArticle = async (req, res) => {
