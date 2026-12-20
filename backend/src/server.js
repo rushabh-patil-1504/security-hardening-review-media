@@ -2,6 +2,8 @@ const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
+const crypto = require("crypto");
+
 require("dotenv").config({ quiet: true });
 
 // Validate required environment variables
@@ -18,6 +20,28 @@ const articleRoutes = require("./routes/articleRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
 
 const app = express();
+// Request tracking and logging
+app.use((req, res, next) => {
+    req.requestId = crypto.randomUUID();
+
+    res.setHeader("X-Request-ID", req.requestId);
+
+    const startTime = Date.now();
+
+    res.on("finish", () => {
+        console.log(JSON.stringify({
+            type: "http_request",
+            timestamp: new Date().toISOString(),
+            requestId: req.requestId,
+            method: req.method,
+            path: req.path,
+            statusCode: res.statusCode,
+            durationMs: Date.now() - startTime
+        }));
+    });
+
+    next();
+});
 
 // Security middleware
 app.use(
@@ -79,12 +103,18 @@ app.get("/health", async (req, res) => {
         });
 
     } catch (error) {
-          console.error("Database connection error:", error);
-        res.status(503).json({
-            success: false,
-            message: "Service unavailable"
-        });
-    }
+    console.error(JSON.stringify({
+        type: "database_health_error",
+        timestamp: new Date().toISOString(),
+        requestId: req.requestId,
+        error: error.message
+    }));
+
+    res.status(503).json({
+        success: false,
+        message: "Service unavailable"
+    });
+}
 });
 // Handle unknown routes
 app.use((req, res) => {
@@ -96,11 +126,31 @@ app.use((req, res) => {
 
 // Centralized error handler
 app.use((err, req, res, next) => {
-    console.error("Application error:", err.message);
+    const statusCode = Number(err.status || err.statusCode);
 
-    res.status(500).json({
+    const safeStatusCode =
+        Number.isInteger(statusCode) &&
+        statusCode >= 400 &&
+        statusCode <= 599
+            ? statusCode
+            : 500;
+
+    console.error(JSON.stringify({
+        type: "application_error",
+        timestamp: new Date().toISOString(),
+        requestId: req.requestId,
+        method: req.method,
+        path: req.path,
+        statusCode: safeStatusCode,
+        error: err.message
+    }));
+
+    res.status(safeStatusCode).json({
         success: false,
-        message: "Internal server error"
+        message: safeStatusCode >= 500
+            ? "Internal server error"
+            : "Request failed",
+        requestId: req.requestId
     });
 });
 // Server
