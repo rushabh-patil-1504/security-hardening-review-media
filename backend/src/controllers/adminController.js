@@ -438,7 +438,7 @@ exports.getAllArticles = async (req, res) => {
             values.push(`%${search.trim()}%`);
         }
 
-        if (status !== undefined) {
+        if (status) {
             if (!["draft", "published"].includes(status)) {
                 return res.status(400).json({
                     success: false,
@@ -450,7 +450,7 @@ exports.getAllArticles = async (req, res) => {
             values.push(status);
         }
 
-        if (category_id !== undefined) {
+        if (category_id) {
             const categoryId = Number(category_id);
 
             if (!Number.isSafeInteger(categoryId) || categoryId < 1) {
