@@ -103,6 +103,43 @@ exports.getArticles = async (req, res) => {
         });
     }
 };
+// GET MY ARTICLES
+exports.getMyArticles = async (req, res) => {
+    try {
+        const [articles] = await pool.execute(
+            `SELECT
+                a.id,
+                a.title,
+                a.slug,
+                a.content,
+                a.image_url,
+                a.category_id,
+                a.status,
+                a.published_at,
+                a.created_at,
+                c.name AS category
+             FROM articles a
+             JOIN categories c ON a.category_id = c.id
+             WHERE a.author_id = ?
+             ORDER BY a.created_at DESC, a.id DESC`,
+            [req.user.id]
+        );
+
+        res.status(200).json({
+            success: true,
+            total: articles.length,
+            articles
+        });
+
+    } catch (error) {
+        console.error("Get my articles error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Unable to fetch your articles"
+        });
+    }
+};
 
 
 // GET SINGLE ARTICLE

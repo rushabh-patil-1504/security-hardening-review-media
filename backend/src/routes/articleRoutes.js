@@ -59,12 +59,20 @@ const checkValidation = (req, res, next) => {
     next();
 };
 
-// PUBLIC ROUTES
+// PUBLIC ROUTE
 
 router.get("/", getArticles);
 
-router.get("/:slug", getArticleBySlug);
+// PROTECTED: GET MY ARTICLES
+router.get(
+    "/my",
+    authenticateToken,
+    authorizeRoles("admin", "journalist"),
+    require("../controllers/articleController").getMyArticles
+);
 
+// PUBLIC: GET SINGLE ARTICLE
+router.get("/:slug", getArticleBySlug);
 
 // PROTECTED ROUTES
 
