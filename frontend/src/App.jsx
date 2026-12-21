@@ -13,6 +13,9 @@ import Dashboard from "./pages/Dashboard";
 import Unauthorized from "./pages/Unauthorized";
 import ArticleManagement from "./pages/ArticleManagement";
 import MyArticles from "./pages/MyArticles";
+import AdminDashboard from "./pages/AdminDashboard";
+import UserManagement from "./pages/UserManagement";
+import AdminArticles from "./pages/AdminArticles";
 
 function App() {
   return (
@@ -82,7 +85,31 @@ function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+  path="/admin"
+  element={
+    <ProtectedRoute allowedRoles={["admin"]}>
+      <AdminDashboard />
+    </ProtectedRoute>
+  }
+/>
 
+<Route
+  path="/admin/users"
+  element={
+    <ProtectedRoute allowedRoles={["admin"]}>
+      <UserManagement />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/admin/articles"
+  element={
+    <ProtectedRoute allowedRoles={["admin"]}>
+      <AdminArticles />
+    </ProtectedRoute>
+  }
+/>
         </Routes>
       </main>
 

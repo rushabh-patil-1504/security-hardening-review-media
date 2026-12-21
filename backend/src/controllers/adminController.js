@@ -395,3 +395,210 @@ exports.updateUserStatus = async (req, res) => {
         if (connection) connection.release();
     }
 };
+// =====================================
+// ADMIN: GET ALL ARTICLES
+// =====================================
+
+exports.getAllArticles = async (req, res) => {
+    try {
+        const {
+            search = "",
+            status,
+            category_id,
+            page = 1,
+            limit = 10
+        } = req.query;
+
+        const currentPage = Number(page);
+        const pageSize = Number(limit);
+
+        if (
+            !Number.isInteger(currentPage) || currentPage < 1 ||
+            !Number.isInteger(pageSize) || pageSize < 1 ||
+            pageSize > 50
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid pagination parameters"
+            });
+        }
+
+        if (typeof search !== "string" || search.length > 100) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid search query"
+            });
+        }
+
+        const conditions = [];
+        const values = [];
+
+        if (search.trim()) {
+            conditions.push("a.title LIKE ?");
+            values.push(`%${search.trim()}%`);
+        }
+
+        if (status !== undefined) {
+            if (!["draft", "published"].includes(status)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid article status"
+                });
+            }
+
+            conditions.push("a.status = ?");
+            values.push(status);
+        }
+
+        if (category_id !== undefined) {
+            const categoryId = Number(category_id);
+
+            if (!Number.isSafeInteger(categoryId) || categoryId < 1) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid category ID"
+                });
+            }
+
+            conditions.push("a.category_id = ?");
+            values.push(categoryId);
+        }
+
+        const whereClause = conditions.length
+            ? `WHERE ${conditions.join(" AND ")}`
+            : "";
+
+        const offset = (currentPage - 1) * pageSize;
+
+        const [articles] = await pool.execute(
+            `SELECT
+                a.id,
+                a.title,
+                a.slug,
+                a.image_url,
+                a.category_id,
+                a.status,
+                a.published_at,
+                a.created_at,
+                c.name AS category,
+                u.name AS author
+             FROM articles a
+             LEFT JOIN categories c ON a.category_id = c.id
+             LEFT JOIN users u ON a.author_id = u.id
+             ${whereClause}
+             ORDER BY a.created_at DESC, a.id DESC
+             LIMIT ? OFFSET ?`,
+            [...values, pageSize, offset]
+        );
+
+        const [countResult] = await pool.execute(
+            `SELECT COUNT(*) AS total
+             FROM articles a
+             ${whereClause}`,
+            values
+        );
+
+        res.status(200).json({
+            success: true,
+            page: currentPage,
+            limit: pageSize,
+            total: countResult[0].total,
+            articles
+        });
+
+    } catch (error) {
+        console.error("Admin articles error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Unable to fetch articles"
+        });
+    }
+};
+// =====================================
+// ADMIN: DELETE ANY ARTICLE
+// =====================================
+
+exports.deleteArticleAsAdmin = async (req, res) => {
+    let connection;
+    let transactionStarted = false;
+
+    try {
+        const articleId = Number(req.params.id);
+
+        if (!Number.isSafeInteger(articleId) || articleId < 1) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid article ID"
+            });
+        }
+
+        connection = await pool.getConnection();
+
+        await connection.beginTransaction();
+        transactionStarted = true;
+
+        const [articles] = await connection.execute(
+            `SELECT id, title, slug, author_id, status
+             FROM articles
+             WHERE id = ?
+             FOR UPDATE`,
+            [articleId]
+        );
+
+        if (articles.length === 0) {
+            await connection.rollback();
+            transactionStarted = false;
+
+            return res.status(404).json({
+                success: false,
+                message: "Article not found"
+            });
+        }
+
+        const article = articles[0];
+
+        await connection.execute(
+            "DELETE FROM articles WHERE id = ?",
+            [articleId]
+        );
+
+        await connection.execute(
+            `INSERT INTO audit_logs
+             (user_id, action, table_name, record_id, previous_value, new_value)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [
+                req.user.id,
+                "ADMIN_DELETE_ARTICLE",
+                "articles",
+                articleId,
+                JSON.stringify(article),
+                JSON.stringify({ deleted: true })
+            ]
+        );
+
+        await connection.commit();
+        transactionStarted = false;
+
+        res.status(200).json({
+            success: true,
+            message: "Article deleted successfully",
+            articleId
+        });
+
+    } catch (error) {
+        if (connection && transactionStarted) {
+            await connection.rollback();
+        }
+
+        console.error("Admin delete article error:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Unable to delete article"
+        });
+
+    } finally {
+        if (connection) connection.release();
+    }
+};

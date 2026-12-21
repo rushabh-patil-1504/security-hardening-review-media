@@ -4,7 +4,9 @@ const {
     getDashboardStats,
     getAllUsers,
     updateUserRole,
-    updateUserStatus
+    updateUserStatus,
+    getAllArticles,
+    deleteArticleAsAdmin
 } = require("../controllers/adminController");
 
 const {
@@ -33,4 +35,8 @@ router.patch("/users/:id/role", updateUserRole);
 // Activate or deactivate user
 router.patch("/users/:id/status", updateUserStatus);
 
+// Admin article management
+router.get("/articles", getAllArticles);
+
+router.delete("/articles/:id", deleteArticleAsAdmin);
 module.exports = router;
