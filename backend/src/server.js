@@ -3,7 +3,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const crypto = require("crypto");
-
+const adminRoutes = require("./routes/adminRoutes");
 require("dotenv").config({ quiet: true });
 
 // Validate required environment variables
@@ -90,6 +90,7 @@ app.use("/api/auth/login", loginLimiter);
 app.use("/api/auth", authRoutes);
 app.use("/api/articles", articleRoutes);
 app.use("/api/categories", categoryRoutes);
+app.use("/api/admin", adminRoutes);
 
 // Health check
 app.get("/health", async (req, res) => {
