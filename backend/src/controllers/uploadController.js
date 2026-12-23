@@ -11,7 +11,11 @@ const generateUploadSignature = (req, res) => {
             folder: "gujarati-news/articles",
             allowed_formats: "jpg,jpeg,png,webp"
         };
-
+console.log("Cloudinary configuration check:", {
+    cloudNameLoaded: !!process.env.CLOUDINARY_CLOUD_NAME,
+    apiKeyLoaded: !!process.env.CLOUDINARY_API_KEY,
+    apiSecretLoaded: !!process.env.CLOUDINARY_API_SECRET
+});
         const signature = cloudinary.utils.api_sign_request(
             paramsToSign,
             process.env.CLOUDINARY_API_SECRET
@@ -28,7 +32,8 @@ const generateUploadSignature = (req, res) => {
         });
 
     } catch (error) {
-        console.error("Cloudinary signature error:", error);
+        console.error("Cloudinary signature error:", error.message);
+console.error(error.stack);
 
         res.status(500).json({
             success: false,
