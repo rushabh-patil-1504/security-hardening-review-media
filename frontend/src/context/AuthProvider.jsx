@@ -5,13 +5,20 @@ import api from "../services/api";
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
   // Verify existing session
   useEffect(() => {
+    const controller = new AbortController();
+
     const verifyUser = async () => {
       const token = sessionStorage.getItem("token");
 
       if (!token) {
+        delete api.defaults.headers.common.Authorization;
+        setUser(null);
+        setAuthError("");
         setLoading(false);
         return;
       }
@@ -19,21 +26,50 @@ function AuthProvider({ children }) {
       api.defaults.headers.common.Authorization = `Bearer ${token}`;
 
       try {
-        const response = await api.get("/api/auth/me");
+        setLoading(true);
+        setAuthError("");
+
+        const response = await api.get("/api/auth/me", {
+          signal: controller.signal,
+        });
+
         setUser(response.data.user);
       } catch (error) {
+        if (error.code === "ERR_CANCELED") return;
+
         console.error("Session verification failed:", error);
 
-        sessionStorage.removeItem("token");
-        delete api.defaults.headers.common.Authorization;
-        setUser(null);
+        const status = error.response?.status;
+
+        if (status === 401 || status === 403) {
+          // Clear only invalid or expired sessions
+          sessionStorage.removeItem("token");
+          delete api.defaults.headers.common.Authorization;
+          setUser(null);
+          setAuthError("");
+        } else {
+          // Preserve token during temporary network/server failures
+          setAuthError(
+            "Unable to verify your session. Please check your connection and try again."
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     };
 
     verifyUser();
-  }, []);
+
+    return () => controller.abort();
+  }, [retryCount]);
+
+  // Retry session verification
+  const retrySessionVerification = () => {
+    setLoading(true);
+    setRetryCount((previous) => previous + 1);
+  };
 
   // Login
   const login = async (email, password) => {
@@ -49,6 +85,7 @@ function AuthProvider({ children }) {
     api.defaults.headers.common.Authorization = `Bearer ${token}`;
 
     setUser(user);
+    setAuthError("");
 
     return user;
   };
@@ -71,6 +108,7 @@ function AuthProvider({ children }) {
     delete api.defaults.headers.common.Authorization;
 
     setUser(null);
+    setAuthError("");
   };
 
   return (
@@ -78,9 +116,11 @@ function AuthProvider({ children }) {
       value={{
         user,
         loading,
+        authError,
         login,
         register,
         logout,
+        retrySessionVerification,
       }}
     >
       {children}

@@ -12,45 +12,57 @@ function MyArticles() {
 
   const [editingArticle, setEditingArticle] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+
+  const [retryKey, setRetryKey] = useState(0);
 
   // Fetch journalist's articles and categories
-useEffect(() => {
-  let ignore = false;
+  useEffect(() => {
+    const controller = new AbortController();
 
-  const loadArticles = async () => {
-    try {
-      const [articleResponse, categoryResponse] = await Promise.all([
-        api.get("/api/articles/my"),
-        api.get("/api/categories"),
-      ]);
+    const loadArticles = async () => {
+      setLoading(true);
+      setError("");
 
-      if (!ignore) {
+      try {
+        const [articleResponse, categoryResponse] = await Promise.all([
+          api.get("/api/articles/my", {
+            signal: controller.signal,
+          }),
+          api.get("/api/categories", {
+            signal: controller.signal,
+          }),
+        ]);
+
         setArticles(articleResponse.data.articles || []);
         setCategories(categoryResponse.data.categories || []);
-      }
+      } catch (err) {
+        if (err.code === "ERR_CANCELED") return;
 
-    } catch (err) {
-      if (!ignore) {
         console.error("Loading articles error:", err);
 
         setError(
           err.response?.data?.message ||
-          "સમાચાર લોડ કરવામાં સમસ્યા આવી."
+            "સમાચાર લોડ કરવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો."
         );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
-    } finally {
-      if (!ignore) {
-        setLoading(false);
-      }
-    }
-  };
+    };
 
-  loadArticles();
+    loadArticles();
 
-  return () => {
-    ignore = true;
+    return () => {
+      controller.abort();
+    };
+  }, [retryKey]);
+
+  // Retry loading
+  const handleRetry = () => {
+    setRetryKey((previous) => previous + 1);
   };
-}, []);
 
   // Delete article
   const handleDelete = async (articleId) => {
@@ -60,25 +72,31 @@ useEffect(() => {
 
     if (!confirmed) return;
 
-    try {
-      setError("");
-      setSuccess("");
+    setDeletingId(articleId);
+    setError("");
+    setSuccess("");
 
+    try {
       await api.delete(`/api/articles/${articleId}`);
 
       setArticles((previous) =>
         previous.filter((article) => article.id !== articleId)
       );
 
-      setSuccess("સમાચાર સફળતાપૂર્વક ડિલીટ થયા.");
+      if (editingArticle?.id === articleId) {
+        setEditingArticle(null);
+      }
 
+      setSuccess("સમાચાર સફળતાપૂર્વક ડિલીટ થયા.");
     } catch (err) {
       console.error("Delete article error:", err);
 
       setError(
         err.response?.data?.message ||
-        "સમાચાર ડિલીટ કરવામાં સમસ્યા આવી."
+          "સમાચાર ડિલીટ કરવામાં સમસ્યા આવી."
       );
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -107,6 +125,8 @@ useEffect(() => {
   const handleUpdate = async (e) => {
     e.preventDefault();
 
+    if (saving) return;
+
     setSaving(true);
     setError("");
     setSuccess("");
@@ -126,34 +146,40 @@ useEffect(() => {
       );
 
       setEditingArticle(null);
+      setSuccess("સમાચાર સફળતાપૂર્વક અપડેટ થયા.");
 
-     setSuccess("સમાચાર સફળતાપૂર્વક અપડેટ થયા.");
+      // Refresh articles after successful update
+      const response = await api.get("/api/articles/my");
 
-const response = await api.get("/api/articles/my");
-
-setArticles(response.data.articles || []);
+      setArticles(response.data.articles || []);
     } catch (err) {
       console.error("Update article error:", err);
 
       setError(
         err.response?.data?.message ||
-        "સમાચાર અપડેટ કરવામાં સમસ્યા આવી."
+          "સમાચાર અપડેટ કરવામાં સમસ્યા આવી."
       );
     } finally {
       setSaving(false);
     }
   };
 
+  // Format date
   const formatDate = (date) => {
     if (!date) return "તારીખ ઉપલબ્ધ નથી";
 
-    return new Date(date).toLocaleDateString("gu-IN");
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "તારીખ ઉપલબ્ધ નથી";
+    }
+
+    return parsedDate.toLocaleDateString("gu-IN");
   };
 
   return (
     <div className="my-articles-page">
       <div className="container">
-
         <div className="my-articles-header">
           <div>
             <h1>મારા સમાચાર</h1>
@@ -169,21 +195,23 @@ setArticles(response.data.articles || []);
         </div>
 
         {error && (
-          <div className="auth-error">{error}</div>
+          <div className="auth-error" role="alert">
+            {error}
+          </div>
         )}
 
         {success && (
-          <div className="success-message">{success}</div>
+          <div className="success-message" role="status">
+            {success}
+          </div>
         )}
 
         {/* Edit Form */}
         {editingArticle && (
           <div className="article-form-card edit-article-form">
-
             <h2>સમાચાર એડિટ કરો</h2>
 
             <form onSubmit={handleUpdate}>
-
               <div className="form-group">
                 <label>સમાચારનું શીર્ષક</label>
 
@@ -273,17 +301,32 @@ setArticles(response.data.articles || []);
               >
                 Cancel
               </button>
-
             </form>
           </div>
         )}
 
-        {/* Articles List */}
+        {/* Loading State */}
         {loading ? (
-          <p className="status-message">
-            તમારા સમાચાર લોડ થઈ રહ્યા છે...
-          </p>
+          <div className="status-message" role="status">
+            <span className="loading-spinner"></span>
+            <p>તમારા સમાચાર લોડ થઈ રહ્યા છે...</p>
+          </div>
+        ) : error && articles.length === 0 ? (
+          /* Error State */
+          <div className="empty-articles">
+            <h2>સમાચાર લોડ થઈ શક્યા નથી.</h2>
+            <p>કૃપા કરીને તમારું ઇન્ટરનેટ કનેક્શન તપાસો.</p>
+
+            <button
+              type="button"
+              className="dashboard-btn"
+              onClick={handleRetry}
+            >
+              ફરી પ્રયાસ કરો
+            </button>
+          </div>
         ) : articles.length === 0 ? (
+          /* Empty State */
           <div className="empty-articles">
             <h2>હજુ સુધી કોઈ સમાચાર બનાવ્યા નથી.</h2>
 
@@ -295,23 +338,23 @@ setArticles(response.data.articles || []);
             </Link>
           </div>
         ) : (
+          /* Articles List */
           <>
             <div className="articles-count">
               કુલ સમાચાર: {articles.length}
             </div>
 
             <div className="my-articles-grid">
-
               {articles.map((article) => (
                 <div
                   className="my-article-card"
                   key={article.id}
                 >
-
                   {article.image_url && (
                     <img
                       src={article.image_url}
                       alt={article.title}
+                      loading="lazy"
                       onError={(e) => {
                         e.currentTarget.style.display = "none";
                       }}
@@ -319,7 +362,6 @@ setArticles(response.data.articles || []);
                   )}
 
                   <div className="my-article-content">
-
                     <span className="my-article-category">
                       {article.category}
                     </span>
@@ -348,19 +390,24 @@ setArticles(response.data.articles || []);
                     </div>
 
                     <div className="article-actions">
-
                       <button
+                        type="button"
                         onClick={() => handleEdit(article)}
                         className="edit-article-btn"
+                        disabled={deletingId === article.id}
                       >
                         Edit
                       </button>
 
                       <button
+                        type="button"
                         onClick={() => handleDelete(article.id)}
                         className="delete-article-btn"
+                        disabled={deletingId === article.id}
                       >
-                        Delete
+                        {deletingId === article.id
+                          ? "Deleting..."
+                          : "Delete"}
                       </button>
 
                       {article.status === "published" && (
@@ -371,17 +418,13 @@ setArticles(response.data.articles || []);
                           View
                         </Link>
                       )}
-
                     </div>
-
                   </div>
                 </div>
               ))}
-
             </div>
           </>
         )}
-
       </div>
     </div>
   );

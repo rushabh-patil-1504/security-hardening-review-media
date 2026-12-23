@@ -1,7 +1,8 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "https://gujarati-news-api.onrender.com",
+ // baseURL: "https://gujarati-news-api.onrendercom",
+  baseURL: "http://localhost:5000",
   headers: {
     "Content-Type": "application/json",
   },

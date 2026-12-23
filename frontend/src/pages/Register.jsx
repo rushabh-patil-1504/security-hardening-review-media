@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-
 import { useAuth } from "../context/useAuth";
 
 function Register() {
   const navigate = useNavigate();
-
   const { register } = useAuth();
 
   const [formData, setFormData] = useState({
@@ -19,28 +17,44 @@ function Register() {
   const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+    const { name, value } = e.target;
+
+    setFormData((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+
+    if (error) setError("");
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (loading) return;
+
     setError("");
 
-    if (formData.password.length < 12) {
+    const name = formData.name.trim();
+    const email = formData.email.trim().toLowerCase();
+    const password = formData.password;
+    const confirmPassword = formData.confirmPassword;
+
+    if (!name || !email) {
+      setError("Please enter your name and email address.");
+      return;
+    }
+
+    if (password.length < 12) {
       setError("Password must contain at least 12 characters.");
       return;
     }
 
-    if (formData.password.length > 72) {
+    if (password.length > 72) {
       setError("Password cannot exceed 72 characters.");
       return;
     }
 
-    if (formData.password !== formData.confirmPassword) {
+    if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
     }
@@ -48,21 +62,33 @@ function Register() {
     setLoading(true);
 
     try {
-      await register(
-        formData.name,
-        formData.email,
-        formData.password
-      );
+      await register(name, email, password);
 
-      alert("Registration successful! Please login.");
-
-      navigate("/login");
-
+      navigate("/login", {
+        state: {
+          message: "Registration successful! Please login.",
+        },
+      });
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Registration failed. Please try again."
-      );
+      console.error("Registration error:", err);
+
+      if (err.response?.status === 409) {
+        setError(
+          err.response.data?.message ||
+            "An account with this email already exists."
+        );
+      } else if (err.response) {
+        setError(
+          err.response.data?.message ||
+            "Registration failed. Please check your details."
+        );
+      } else if (err.request) {
+        setError(
+          "Unable to connect to the server. Please check your internet connection and try again."
+        );
+      } else {
+        setError("Something went wrong. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -71,49 +97,58 @@ function Register() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-
         <h2>નવું એકાઉન્ટ બનાવો</h2>
 
         <p className="auth-subtitle">
           ગુજરાતી સમાચાર સાથે જોડાઓ.
         </p>
 
-        {error && <div className="auth-error">{error}</div>}
+        {error && (
+          <div className="auth-error" role="alert" aria-live="polite">
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
-
           <div className="form-group">
-            <label>Full Name</label>
+            <label htmlFor="name">Full Name</label>
 
             <input
+              id="name"
               type="text"
               name="name"
               placeholder="Enter your full name"
               value={formData.name}
               onChange={handleChange}
               maxLength={100}
+              autoComplete="name"
               required
+              disabled={loading}
             />
           </div>
 
           <div className="form-group">
-            <label>Email Address</label>
+            <label htmlFor="email">Email Address</label>
 
             <input
+              id="email"
               type="email"
               name="email"
               placeholder="Enter your email"
               value={formData.email}
               onChange={handleChange}
               maxLength={150}
+              autoComplete="email"
               required
+              disabled={loading}
             />
           </div>
 
           <div className="form-group">
-            <label>Password</label>
+            <label htmlFor="password">Password</label>
 
             <input
+              id="password"
               type="password"
               name="password"
               placeholder="Minimum 12 characters"
@@ -121,21 +156,26 @@ function Register() {
               onChange={handleChange}
               minLength={12}
               maxLength={72}
+              autoComplete="new-password"
               required
+              disabled={loading}
             />
           </div>
 
           <div className="form-group">
-            <label>Confirm Password</label>
+            <label htmlFor="confirmPassword">Confirm Password</label>
 
             <input
+              id="confirmPassword"
               type="password"
               name="confirmPassword"
               placeholder="Confirm your password"
               value={formData.confirmPassword}
               onChange={handleChange}
               maxLength={72}
+              autoComplete="new-password"
               required
+              disabled={loading}
             />
           </div>
 
@@ -144,16 +184,21 @@ function Register() {
             className="auth-button"
             disabled={loading}
           >
-            {loading ? "Creating Account..." : "Register"}
+            {loading ? (
+              <>
+                <span className="loading-spinner"></span>
+                Creating Account...
+              </>
+            ) : (
+              "Register"
+            )}
           </button>
-
         </form>
 
         <p className="auth-switch">
           Already have an account?{" "}
           <Link to="/login">Login here</Link>
         </p>
-
       </div>
     </div>
   );
