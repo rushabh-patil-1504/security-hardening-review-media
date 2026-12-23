@@ -4,6 +4,7 @@ const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const crypto = require("crypto");
 const adminRoutes = require("./routes/adminRoutes");
+const uploadRoutes = require("./routes/uploadRoutes");
 require("dotenv").config({ quiet: true });
 
 // Validate required environment variables
@@ -53,9 +54,11 @@ app.use(
                 styleSrc: ["'self'"],
                 imgSrc: ["'self'", "https:", "data:"],
                 objectSrc: ["'none'"],
-                frameAncestors: ["'none'"]
+                frameAncestors: ["'none'"],
+                connectSrc: ["'self'", "https://api.cloudinary.com"],
             }
         }
+        
     })
 );
 
@@ -91,6 +94,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/articles", articleRoutes);
 app.use("/api/categories", categoryRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/uploads", uploadRoutes);
 
 // Health check
 app.get("/health", async (req, res) => {
