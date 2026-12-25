@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import api from "../services/api";
+import DOMPurify from "dompurify";
 
 function ArticleDetails() {
   const { slug } = useParams();
@@ -151,13 +152,29 @@ function ArticleDetails() {
           )}
 
           {/* Article Content */}
-          <div className="article-body">
-            <div
-              dangerouslySetInnerHTML={{
-                __html: article.content || "",
-              }}
-            />
-          </div>
+        {/* Article Content */}
+<div className="article-body">
+  <div
+    dangerouslySetInnerHTML={{
+      __html: DOMPurify.sanitize(article.content || "", {
+        ALLOWED_TAGS: [
+          "p",
+          "b",
+          "strong",
+          "i",
+          "em",
+          "ul",
+          "ol",
+          "li",
+          "h2",
+          "h3",
+          "blockquote",
+        ],
+        ALLOWED_ATTR: [],
+      }),
+    }}
+  />
+</div>
 
           {/* Article Footer */}
           <div className="article-footer">
