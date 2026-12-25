@@ -15,7 +15,16 @@ function MyArticles() {
   const [deletingId, setDeletingId] = useState(null);
 
   const [retryKey, setRetryKey] = useState(0);
+const validateImageUrl = (url) => {
+  return new Promise((resolve) => {
+    const image = new Image();
 
+    image.onload = () => resolve(true);
+    image.onerror = () => resolve(false);
+
+    image.src = url;
+  });
+};
   // Fetch journalist's articles and categories
   useEffect(() => {
     const controller = new AbortController();
@@ -37,15 +46,18 @@ function MyArticles() {
         setArticles(articleResponse.data.articles || []);
         setCategories(categoryResponse.data.categories || []);
       } catch (err) {
-        if (err.code === "ERR_CANCELED") return;
+  if (err.code === "ERR_CANCELED") return;
 
-        console.error("Loading articles error:", err);
-
-        setError(
-          err.response?.data?.message ||
-            "સમાચાર લોડ કરવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો."
-        );
-      } finally {
+  if (err.response?.status === 401 || err.response?.status === 403) {
+    setError("તમારું સેશન સમાપ્ત થયું છે. ફરી લોગિન કરો.");
+  } else if (err.response?.status >= 500) {
+    setError("સર્વર સમસ્યા છે. થોડા સમય પછી ફરી પ્રયાસ કરો.");
+  } else if (err.code === "ECONNABORTED" || err.code === "ETIMEDOUT") {
+    setError("વિનંતીનો સમય પૂરો થયો. ફરી પ્રયાસ કરો.");
+  } else {
+    setError("સમાચાર લોડ કરવામાં સમસ્યા આવી. તમારું ઇન્ટરનેટ તપાસો.");
+  }
+} finally {
         if (!controller.signal.aborted) {
           setLoading(false);
         }
@@ -88,14 +100,20 @@ function MyArticles() {
       }
 
       setSuccess("સમાચાર સફળતાપૂર્વક ડિલીટ થયા.");
-    } catch (err) {
-      console.error("Delete article error:", err);
-
-      setError(
-        err.response?.data?.message ||
-          "સમાચાર ડિલીટ કરવામાં સમસ્યા આવી."
-      );
-    } finally {
+   } catch (err) {
+  if (err.response?.status === 401 || err.response?.status === 403) {
+    setError("તમને આ સમાચાર ડિલીટ કરવાની પરવાનગી નથી.");
+  } else if (err.response?.status === 404) {
+    setError("આ સમાચાર પહેલેથી જ ડિલીટ થયા હોઈ શકે છે.");
+    setArticles((previous) =>
+      previous.filter((article) => article.id !== articleId)
+    );
+  } else if (err.response?.status >= 500) {
+    setError("સર્વર સમસ્યા છે. ફરી પ્રયાસ કરો.");
+  } else {
+    setError("સમાચાર ડિલીટ કરવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો.");
+  }
+}finally {
       setDeletingId(null);
     }
   };
@@ -126,42 +144,82 @@ function MyArticles() {
     e.preventDefault();
 
     if (saving) return;
+const imageUrl = editingArticle.image_url?.trim();
 
+if (imageUrl) {
+  try {
+    const parsedUrl = new URL(imageUrl);
+    const isValidImage = await validateImageUrl(imageUrl);
+ if (!isValidImage) {
+    setError("આ Image URL ખોટી છે અથવા Image ઉપલબ્ધ નથી.");
+    return;
+  }
+    if (
+      !["http:", "https:"].includes(parsedUrl.protocol) ||
+      !parsedUrl.hostname ||
+      parsedUrl.username ||
+      parsedUrl.password
+    ) {
+      setError("કૃપા કરીને માન્ય Image URL દાખલ કરો.");
+      return;
+    }
+  } catch {
+    setError("કૃપા કરીને માન્ય Image URL દાખલ કરો.");
+    return;
+  }
+}
     setSaving(true);
     setError("");
     setSuccess("");
 
-    try {
-      const updatedData = {
-        title: editingArticle.title.trim(),
-        content: editingArticle.content.trim(),
-        category_id: Number(editingArticle.category_id),
-        image_url: editingArticle.image_url?.trim() || null,
-        status: editingArticle.status,
-      };
+  try {
+  const updatedData = {
+    title: editingArticle.title.trim(),
+    content: editingArticle.content.trim(),
+    category_id: Number(editingArticle.category_id),
+    image_url: editingArticle.image_url?.trim() || null,
+    status: editingArticle.status,
+  };
 
-      await api.put(
-        `/api/articles/${editingArticle.id}`,
-        updatedData
-      );
+  await api.put(
+    `/api/articles/${editingArticle.id}`,
+    updatedData
+  );
 
-      setEditingArticle(null);
-      setSuccess("સમાચાર સફળતાપૂર્વક અપડેટ થયા.");
+  setEditingArticle(null);
+  setSuccess("સમાચાર સફળતાપૂર્વક અપડેટ થયા.");
 
-      // Refresh articles after successful update
-      const response = await api.get("/api/articles/my");
-
-      setArticles(response.data.articles || []);
-    } catch (err) {
-      console.error("Update article error:", err);
-
-      setError(
-        err.response?.data?.message ||
-          "સમાચાર અપડેટ કરવામાં સમસ્યા આવી."
-      );
-    } finally {
-      setSaving(false);
-    }
+  try {
+    const response = await api.get("/api/articles/my");
+    setArticles(response.data.articles || []);
+  } catch {
+    setSuccess(
+      "સમાચાર અપડેટ થયા, પરંતુ યાદી રિફ્રેશ થઈ શકી નથી. પેજ ફરી લોડ કરો."
+    );
+  }
+} catch (err) {
+  if (err.response?.status === 400) {
+    setError("કૃપા કરીને સમાચારની વિગતો યોગ્ય રીતે દાખલ કરો.");
+  } else if (
+    err.response?.status === 401 ||
+    err.response?.status === 403
+  ) {
+    setError("તમને આ સમાચાર અપડેટ કરવાની પરવાનગી નથી.");
+  } else if (err.response?.status === 404) {
+    setError("આ સમાચાર મળ્યા નથી.");
+  } else if (err.response?.status >= 500) {
+    setError("સર્વર સમસ્યા છે. થોડા સમય પછી ફરી પ્રયાસ કરો.");
+  } else if (
+    err.code === "ECONNABORTED" ||
+    err.code === "ETIMEDOUT"
+  ) {
+    setError("વિનંતીનો સમય પૂરો થયો. ફરી પ્રયાસ કરો.");
+  } else {
+    setError("સમાચાર અપડેટ કરવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો.");
+  }
+} finally {
+  setSaving(false);
+}
   };
 
   // Format date

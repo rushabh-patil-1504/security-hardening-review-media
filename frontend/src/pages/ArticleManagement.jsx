@@ -64,12 +64,9 @@ function ArticleManagement() {
       } catch (err) {
         if (err.code === "ERR_CANCELED") return;
 
-        console.error("Category loading error:", err);
-
-        setCategoryError(
-          err.response?.data?.message ||
-            "કેટેગરી લોડ કરવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો."
-        );
+       setCategoryError(
+  "કેટેગરી લોડ કરવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો."
+);
       } finally {
         if (!controller.signal.aborted) {
           setCategoriesLoading(false);
@@ -325,14 +322,23 @@ function ArticleManagement() {
       return;
     }
 
-    if (
-      formData.image_url.trim() &&
-      !/^https?:\/\//i.test(formData.image_url.trim())
-    ) {
-      setError("કૃપા કરીને માન્ય HTTP અથવા HTTPS Image URL દાખલ કરો.");
-      return;
-    }
+ if (formData.image_url.trim()) {
+  try {
+    const imageUrl = new URL(formData.image_url.trim());
 
+    if (
+      !["http:", "https:"].includes(imageUrl.protocol) ||
+      !imageUrl.hostname ||
+      imageUrl.username ||
+      imageUrl.password
+    ) {
+      throw new Error("Invalid image URL");
+    }
+  } catch {
+    setError("કૃપા કરીને માન્ય HTTP અથવા HTTPS Image URL દાખલ કરો.");
+    return;
+  }
+}
     // An image selected but not uploaded cannot be submitted.
     if (selectedImage && !uploadedImageUrl) {
       setError("કૃપા કરીને પહેલા Image અપલોડ કરો.");
@@ -391,27 +397,22 @@ function ArticleManagement() {
 
       // New article requires a new key.
       idempotencyKey.current = null;
-    } catch (err) {
-      console.error("Article creation error:", err);
-
-      if (err.response?.status === 429) {
-        setError("ઘણી બધી વિનંતીઓ થઈ છે. થોડી વાર પછી પ્રયાસ કરો.");
-      } else if (err.response) {
-        setError(
-          err.response.data?.message ||
-            "સમાચાર બનાવવામાં સમસ્યા આવી."
-        );
-      } else {
-        setError(
-          "સર્વર સાથે કનેક્શન થઈ શક્યું નથી. તમારું ઇન્ટરનેટ તપાસો અને ફરી પ્રયાસ કરો."
-        );
-      }
-
-      // Preserve the idempotency key and uploaded image URL
-      // when retrying unchanged article data.
-    } finally {
-      setLoading(false);
-    }
+    }  catch (err) {
+  if (err.response?.status === 429) {
+    setError("ઘણી બધી વિનંતીઓ થઈ છે. થોડી વાર પછી પ્રયાસ કરો.");
+  } else if (err.response?.status >= 500) {
+    setError("સર્વર સમસ્યાને કારણે Image અપલોડ થઈ શકી નથી.");
+  } else if (
+    err.code === "ECONNABORTED" ||
+    err.code === "ETIMEDOUT"
+  ) {
+    setError("Image અપલોડ કરવામાં સમય સમાપ્ત થયો. ફરી પ્રયાસ કરો.");
+  } else {
+    setError("Image અપલોડ કરવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો.");
+  }
+} finally {
+  setUploading(false);
+}
   };
 
   return (

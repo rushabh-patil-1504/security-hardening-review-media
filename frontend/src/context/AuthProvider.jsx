@@ -16,14 +16,11 @@ function AuthProvider({ children }) {
       const token = sessionStorage.getItem("token");
 
       if (!token) {
-        delete api.defaults.headers.common.Authorization;
         setUser(null);
         setAuthError("");
         setLoading(false);
         return;
       }
-
-      api.defaults.headers.common.Authorization = `Bearer ${token}`;
 
       try {
         setLoading(true);
@@ -33,22 +30,39 @@ function AuthProvider({ children }) {
           signal: controller.signal,
         });
 
-        setUser(response.data.user);
-      } catch (error) {
-        if (error.code === "ERR_CANCELED") return;
+        // Ignore responses belonging to an old session.
+        if (sessionStorage.getItem("token") !== token) return;
 
-        console.error("Session verification failed:", error);
+        const verifiedUser = response.data?.user;
+
+        if (
+          !verifiedUser ||
+          typeof verifiedUser !== "object" ||
+          !verifiedUser.id ||
+          !verifiedUser.role
+        ) {
+          throw new Error("Invalid session response");
+        }
+
+        setUser(verifiedUser);
+      } catch (error) {
+        if (
+          error.code === "ERR_CANCELED" ||
+          controller.signal.aborted
+        ) {
+          return;
+        }
+
+        // Do not modify a newer or logged-out session.
+        if (sessionStorage.getItem("token") !== token) return;
 
         const status = error.response?.status;
 
         if (status === 401 || status === 403) {
-          // Clear only invalid or expired sessions
           sessionStorage.removeItem("token");
-          delete api.defaults.headers.common.Authorization;
           setUser(null);
           setAuthError("");
         } else {
-          // Preserve token during temporary network/server failures
           setAuthError(
             "Unable to verify your session. Please check your connection and try again."
           );
@@ -72,36 +86,32 @@ function AuthProvider({ children }) {
   };
 
   // Login
-  // Login
-const login = async (email, password) => {
-  const response = await api.post("/api/auth/login", {
-    email,
-    password,
-  });
+  const login = async (email, password) => {
+    const response = await api.post("/api/auth/login", {
+      email,
+      password,
+    });
 
-  const { token, user } = response.data;
+    const { token, user } = response.data || {};
 
-  // Validate login response
-  if (
-    typeof token !== "string" ||
-    !token.trim() ||
-    !user ||
-    typeof user !== "object" ||
-    !user.id ||
-    !user.role
-  ) {
-    throw new Error("Invalid authentication response");
-  }
+    if (
+      typeof token !== "string" ||
+      !token.trim() ||
+      !user ||
+      typeof user !== "object" ||
+      !user.id ||
+      !user.role
+    ) {
+      throw new Error("Invalid authentication response");
+    }
 
-  sessionStorage.setItem("token", token);
+    sessionStorage.setItem("token", token);
 
-  api.defaults.headers.common.Authorization = `Bearer ${token}`;
+    setUser(user);
+    setAuthError("");
 
-  setUser(user);
-  setAuthError("");
-
-  return user;
-};
+    return user;
+  };
 
   // Register
   const register = async (name, email, password) => {
@@ -117,8 +127,6 @@ const login = async (email, password) => {
   // Logout
   const logout = () => {
     sessionStorage.removeItem("token");
-
-    delete api.defaults.headers.common.Authorization;
 
     setUser(null);
     setAuthError("");

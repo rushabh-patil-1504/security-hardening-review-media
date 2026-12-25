@@ -69,22 +69,23 @@ function Register() {
           message: "Registration successful! Please login.",
         },
       });
-    } catch (err) {
-      console.error("Registration error:", err);
-
+       } catch (err) {
       if (err.response?.status === 409) {
-        setError(
-          err.response.data?.message ||
-            "An account with this email already exists."
-        );
-      } else if (err.response) {
-        setError(
-          err.response.data?.message ||
-            "Registration failed. Please check your details."
-        );
+        setError("An account with this email already exists.");
+      } else if (err.response?.status === 429) {
+        setError("Too many requests. Please wait and try again.");
+      } else if (err.response?.status >= 500) {
+        setError("Server error. Please try again later.");
+      } else if (err.response?.status === 400) {
+        setError("Invalid registration details. Please check your information.");
+      } else if (
+        err.code === "ECONNABORTED" ||
+        err.code === "ETIMEDOUT"
+      ) {
+        setError("The request timed out. Please try again.");
       } else if (err.request) {
         setError(
-          "Unable to connect to the server. Please check your internet connection and try again."
+          "Unable to connect to the server. Please check your internet connection."
         );
       } else {
         setError("Something went wrong. Please try again.");

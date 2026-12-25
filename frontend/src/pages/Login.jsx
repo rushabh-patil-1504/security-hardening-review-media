@@ -45,28 +45,30 @@ function Login() {
     try {
       await login(email, password);
       navigate("/");
-    } catch (err) {
-      console.error("Login error:", err);
-
+    }      catch (err) {
       if (err.response?.status === 429) {
         setError(
           "Too many login attempts. Please wait a few minutes and try again."
         );
-      } else if (err.response) {
-        setError(
-          err.response.data?.message ||
-            "Invalid email or password. Please try again."
-        );
+      } else if (err.response?.status === 401) {
+        setError("Invalid email or password. Please try again.");
+      } else if (err.response?.status >= 500) {
+        setError("Server error. Please try again later.");
+      } else if (
+        err.code === "ECONNABORTED" ||
+        err.code === "ETIMEDOUT"
+      ) {
+        setError("The request timed out. Please try again.");
       } else if (err.request) {
         setError(
-          "Unable to connect to the server. Please check your internet connection and try again."
+          "Unable to connect to the server. Please check your internet connection."
         );
       } else {
         setError("Something went wrong. Please try again.");
       }
     } finally {
       setLoading(false);
-    }
+    } 
   };
 
   return (
