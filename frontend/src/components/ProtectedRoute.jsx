@@ -51,10 +51,13 @@ function ProtectedRoute({ children, allowedRoles }) {
   }
 
   // Check user permissions
-  if (allowedRoles && !allowedRoles.includes(user.role)) {
-    return <Navigate to="/unauthorized" replace />;
-  }
-
+  if (
+  allowedRoles !== undefined &&
+  (!Array.isArray(allowedRoles) ||
+    !allowedRoles.includes(user.role))
+) {
+  return <Navigate to="/unauthorized" replace />;
+}
   return children;
 }
 

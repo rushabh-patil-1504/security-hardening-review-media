@@ -72,23 +72,36 @@ function AuthProvider({ children }) {
   };
 
   // Login
-  const login = async (email, password) => {
-    const response = await api.post("/api/auth/login", {
-      email,
-      password,
-    });
+  // Login
+const login = async (email, password) => {
+  const response = await api.post("/api/auth/login", {
+    email,
+    password,
+  });
 
-    const { token, user } = response.data;
+  const { token, user } = response.data;
 
-    sessionStorage.setItem("token", token);
+  // Validate login response
+  if (
+    typeof token !== "string" ||
+    !token.trim() ||
+    !user ||
+    typeof user !== "object" ||
+    !user.id ||
+    !user.role
+  ) {
+    throw new Error("Invalid authentication response");
+  }
 
-    api.defaults.headers.common.Authorization = `Bearer ${token}`;
+  sessionStorage.setItem("token", token);
 
-    setUser(user);
-    setAuthError("");
+  api.defaults.headers.common.Authorization = `Bearer ${token}`;
 
-    return user;
-  };
+  setUser(user);
+  setAuthError("");
+
+  return user;
+};
 
   // Register
   const register = async (name, email, password) => {
