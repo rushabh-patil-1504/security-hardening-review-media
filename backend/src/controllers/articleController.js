@@ -1,7 +1,32 @@
 const pool = require("../config/db");
 const crypto = require("crypto");
 const sanitizeContent = require("../utils/sanitize");
-
+// English to Gujarati search keywords
+const searchTranslations = {
+    russia: ["રશિયા"],
+    russian: ["રશિયા"],
+    india: ["ભારત"],
+    indian: ["ભારત"],
+    gujarat: ["ગુજરાત"],
+    ahmedabad: ["અમદાવાદ"],
+    surat: ["સુરત"],
+    cricket: ["ક્રિકેટ"],
+    sports: ["રમતગમત"],
+    technology: ["ટેકનોલોજી"],
+    tech: ["ટેકનોલોજી"],
+    business: ["બિઝનેસ"],
+    politics: ["રાજકારણ"],
+    entertainment: ["મનોરંજન"],
+    education: ["શિક્ષણ"],
+    weather: ["હવામાન"],
+    election: ["ચૂંટણી"],
+    elections: ["ચૂંટણી"],
+    pakistan: ["પાકિસ્તાન"],
+    china: ["ચીન"],
+    america: ["અમેરિકા"],
+    usa: ["અમેરિકા"],
+    ukraine: ["યુક્રેન"]
+};
 // GET ALL PUBLISHED ARTICLES
 exports.getArticles = async (req, res) => {
     try {
@@ -39,10 +64,23 @@ exports.getArticles = async (req, res) => {
         const values = [];
 
         if (search.trim()) {
-            conditions.push("a.title LIKE ?");
-            values.push(`%${search.trim()}%`);
-        }
+    const normalizedSearch = search.trim().toLowerCase();
 
+    const translatedTerms = searchTranslations[normalizedSearch] || [];
+
+    const searchTerms = [
+        normalizedSearch,
+        ...translatedTerms
+    ];
+
+    const searchConditions = searchTerms.map(() => "a.title LIKE ?");
+
+    conditions.push(`(${searchConditions.join(" OR ")})`);
+
+    searchTerms.forEach((term) => {
+        values.push(`%${term}%`);
+    });
+}
         if (category !== undefined) {
             const categoryId = Number(category);
 
