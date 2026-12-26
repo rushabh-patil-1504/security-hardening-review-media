@@ -21,6 +21,9 @@ const articleRoutes = require("./routes/articleRoutes");
 const categoryRoutes = require("./routes/categoryRoutes");
 
 const app = express();
+// Trust the Render reverse proxy
+app.set("trust proxy", 1);
+// Request tracking and logging
 // Request tracking and logging
 app.use((req, res, next) => {
     req.requestId = crypto.randomUUID();
@@ -74,7 +77,10 @@ app.use(cors({
     credentials: true
 }));
 
-app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({
+    extended: false,
+    limit: "100kb"
+}));
 
 // Login rate limiter
 const loginLimiter = rateLimit({
@@ -112,7 +118,7 @@ app.get("/health", async (req, res) => {
         type: "database_health_error",
         timestamp: new Date().toISOString(),
         requestId: req.requestId,
-        error: error.message
+       errorType: error.name || "DatabaseError"
     }));
 
     res.status(503).json({
@@ -129,6 +135,7 @@ app.use((req, res) => {
     });
 });
 
+// Centralized error handler
 // Centralized error handler
 app.use((err, req, res, next) => {
     const statusCode = Number(err.status || err.statusCode);
@@ -147,7 +154,7 @@ app.use((err, req, res, next) => {
         method: req.method,
         path: req.path,
         statusCode: safeStatusCode,
-        error: err.message
+        errorType: err.name || "Error"
     }));
 
     res.status(safeStatusCode).json({

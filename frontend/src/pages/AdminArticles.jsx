@@ -16,133 +16,133 @@ function AdminArticles() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-const [retryKey, setRetryKey] = useState(0);
-const [deletingId, setDeletingId] = useState(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const [deletingId, setDeletingId] = useState(null);
 
-useEffect(() => {
-  const controller = new AbortController();
+  useEffect(() => {
+    const controller = new AbortController();
 
-  const loadData = async () => {
-    setLoading(true);
-    setError("");
+    const loadData = async () => {
+      setLoading(true);
+      setError("");
 
-    try {
-      const [articleResponse, categoryResponse] = await Promise.all([
-        api.get("/api/admin/articles", {
-          params: {
-            search,
-            status,
-            category_id: categoryId,
-            page,
-            limit: 10,
-          },
-          signal: controller.signal,
-        }),
-        api.get("/api/categories", {
-          signal: controller.signal,
-        }),
-      ]);
+      try {
+        const [articleResponse, categoryResponse] = await Promise.all([
+          api.get("/api/admin/articles", {
+            params: {
+              search,
+              status,
+              category_id: categoryId,
+              page,
+              limit: 10,
+            },
+            signal: controller.signal,
+          }),
+          api.get("/api/categories", {
+            signal: controller.signal,
+          }),
+        ]);
 
-      if (controller.signal.aborted) return;
+        if (controller.signal.aborted) return;
 
-      const articleData = articleResponse.data;
+        const articleData = articleResponse.data;
 
-      if (!Array.isArray(articleData.articles)) {
-        throw new Error("INVALID_RESPONSE");
-      }
-
-      setArticles(articleData.articles);
-
-      const pagination = articleData.pagination || {};
-
-      setTotalPages(
-        Math.max(
-          1,
-          Number(pagination.totalPages) ||
-            Math.ceil((Number(pagination.total) || 0) / 10)
-        )
-      );
-
-      setCategories(
-        Array.isArray(categoryResponse.data.categories)
-          ? categoryResponse.data.categories
-          : []
-      );
-    } catch (err) {
-      if (err.code === "ERR_CANCELED") return;
-
-      if (!controller.signal.aborted) {
-        if (err.response?.status === 401 || err.response?.status === 403) {
-          setError("You are not authorized to access article management.");
-        } else if (err.response?.status >= 500) {
-          setError("Server error. Please try again later.");
-        } else if (
-          err.code === "ECONNABORTED" ||
-          err.code === "ETIMEDOUT"
-        ) {
-          setError("Request timed out. Please try again.");
-        } else {
-          setError("Unable to load articles. Please try again.");
+        if (!Array.isArray(articleData.articles)) {
+          throw new Error("INVALID_RESPONSE");
         }
 
-        setArticles([]);
+        setArticles(articleData.articles);
+
+        const pagination = articleData.pagination || {};
+
+        setTotalPages(
+          Math.max(
+            1,
+            Number(pagination.totalPages) ||
+            Math.ceil((Number(pagination.total) || 0) / 10)
+          )
+        );
+
+        setCategories(
+          Array.isArray(categoryResponse.data.categories)
+            ? categoryResponse.data.categories
+            : []
+        );
+      } catch (err) {
+        if (err.code === "ERR_CANCELED") return;
+
+        if (!controller.signal.aborted) {
+          if (err.response?.status === 401 || err.response?.status === 403) {
+            setError("You are not authorized to access article management.");
+          } else if (err.response?.status >= 500) {
+            setError("Server error. Please try again later.");
+          } else if (
+            err.code === "ECONNABORTED" ||
+            err.code === "ETIMEDOUT"
+          ) {
+            setError("Request timed out. Please try again.");
+          } else {
+            setError("Unable to load articles. Please try again.");
+          }
+
+          setArticles([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-      }
-    }
-  };
+    };
 
-  loadData();
+    loadData();
 
-  return () => controller.abort();
-}, [search, status, categoryId, page, retryKey]);
+    return () => controller.abort();
+  }, [search, status, categoryId, page, retryKey]);
 
- const handleDelete = async (article) => {
-  if (deletingId !== null) return;
+  const handleDelete = async (article) => {
+    if (deletingId !== null) return;
 
-  const confirmed = window.confirm(
-    `Are you sure you want to delete "${article.title}"?`
-  );
-
-  if (!confirmed) return;
-
-  setDeletingId(article.id);
-  setError("");
-  setSuccess("");
-
-  try {
-    await api.delete(`/api/admin/articles/${article.id}`);
-
-    setSuccess("Article deleted successfully.");
-
-    setArticles((previous) =>
-      previous.filter((item) => item.id !== article.id)
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${article.title}"?`
     );
 
-    // If the last article on this page was deleted,
-    // move to the previous page.
-    if (articles.length === 1 && page > 1) {
-      setPage((previous) => previous - 1);
-    } else {
-      setRetryKey((previous) => previous + 1);
+    if (!confirmed) return;
+
+    setDeletingId(article.id);
+    setError("");
+    setSuccess("");
+
+    try {
+      await api.delete(`/api/admin/articles/${article.id}`);
+
+      setSuccess("Article deleted successfully.");
+
+      setArticles((previous) =>
+        previous.filter((item) => item.id !== article.id)
+      );
+
+      // If the last article on this page was deleted,
+      // move to the previous page.
+      if (articles.length === 1 && page > 1) {
+        setPage((previous) => previous - 1);
+      } else {
+        setRetryKey((previous) => previous + 1);
+      }
+    } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        setError("You are not authorized to delete articles.");
+      } else if (err.response?.status === 404) {
+        setError("Article not found. Refresh the list.");
+        setRetryKey((previous) => previous + 1);
+      } else if (err.response?.status >= 500) {
+        setError("Server error. Please try again later.");
+      } else {
+        setError("Unable to delete article. Please try again.");
+      }
+    } finally {
+      setDeletingId(null);
     }
-  } catch (err) {
-    if (err.response?.status === 401 || err.response?.status === 403) {
-      setError("You are not authorized to delete articles.");
-    } else if (err.response?.status === 404) {
-      setError("Article not found. Refresh the list.");
-      setRetryKey((previous) => previous + 1);
-    } else if (err.response?.status >= 500) {
-      setError("Server error. Please try again later.");
-    } else {
-      setError("Unable to delete article. Please try again.");
-    }
-  } finally {
-    setDeletingId(null);
-  }
-};
+  };
 
   return (
     <div className="admin-articles-page">
@@ -197,28 +197,28 @@ useEffect(() => {
 
         </div>
 
-      {error && (
-  <div className="user-message error-message" role="alert">
-    <p>{error}</p>
+        {error && (
+          <div className="user-message error-message" role="alert">
+            <p>{error}</p>
 
-    <button
-      type="button"
-      onClick={() => setRetryKey((previous) => previous + 1)}
-      disabled={loading}
-    >
-      Retry
-    </button>
-  </div>
-)}
+            <button
+              type="button"
+              onClick={() => setRetryKey((previous) => previous + 1)}
+              disabled={loading}
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
-       {success && (
-  <div
-    className="user-message success-message"
-    role="status"
-  >
-    {success}
-  </div>
-)}
+        {success && (
+          <div
+            className="user-message success-message"
+            role="status"
+          >
+            {success}
+          </div>
+        )}
         {/* Article List */}
         <div className="admin-articles-container">
 
@@ -274,10 +274,12 @@ useEffect(() => {
                         )}
 
                         <button
+                          type="button"
                           className="article-delete-btn"
                           onClick={() => handleDelete(article)}
+                          disabled={deletingId !== null}
                         >
-                          Delete
+                          {deletingId === article.id ? "Deleting..." : "Delete"}
                         </button>
                       </td>
 

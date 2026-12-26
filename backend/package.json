@@ -1,7 +1,7 @@
 {
   "name": "backned",
   "version": "1.0.0",
-  "description": "",
+  "description": "Secure Gujarati News Portal API with OWASP security hardening",
   "main": "index.js",
   "scripts": {
     "start": "node src/server.js",
