@@ -76,7 +76,7 @@ app.use(cors({
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true
 }));
-
+app.use(express.json({ limit: "100kb" }));
 app.use(express.urlencoded({
     extended: false,
     limit: "100kb"
