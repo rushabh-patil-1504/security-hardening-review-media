@@ -16,107 +16,133 @@ function AdminArticles() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+const [retryKey, setRetryKey] = useState(0);
+const [deletingId, setDeletingId] = useState(null);
 
-  useEffect(() => {
-    let ignore = false;
+useEffect(() => {
+  const controller = new AbortController();
 
-    const loadData = async () => {
-      try {
-        setLoading(true);
-        setError("");
-
-        const [articleResponse, categoryResponse] = await Promise.all([
-          api.get("/api/admin/articles", {
-            params: {
-              search,
-              status,
-              category_id: categoryId,
-              page,
-              limit: 10,
-            },
-          }),
-          api.get("/api/categories"),
-        ]);
-
-        if (ignore) return;
-
-        const articleData = articleResponse.data;
-        setArticles(articleData.articles || []);
-
-        const pagination = articleData.pagination || {};
-
-        setTotalPages(
-          Number(pagination.totalPages) ||
-          Math.max(
-            1,
-            Math.ceil((Number(pagination.total) || 0) / 10)
-          )
-        );
-
-        setCategories(categoryResponse.data.categories || []);
-      } catch (err) {
-        if (!ignore) {
-          console.error("Admin articles error:", err);
-          setError(
-            err.response?.data?.message ||
-            "સમાચાર લોડ કરવામાં સમસ્યા આવી."
-          );
-        }
-      } finally {
-        if (!ignore) setLoading(false);
-      }
-    };
-
-    loadData();
-
-    return () => {
-      ignore = true;
-    };
-  }, [search, status, categoryId, page]);
-
-  const handleDelete = async (article) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to delete "${article.title}"?`
-    );
-
-    if (!confirmed) return;
+  const loadData = async () => {
+    setLoading(true);
+    setError("");
 
     try {
-      setError("");
-      setSuccess("");
+      const [articleResponse, categoryResponse] = await Promise.all([
+        api.get("/api/admin/articles", {
+          params: {
+            search,
+            status,
+            category_id: categoryId,
+            page,
+            limit: 10,
+          },
+          signal: controller.signal,
+        }),
+        api.get("/api/categories", {
+          signal: controller.signal,
+        }),
+      ]);
 
-      await api.delete(`/api/admin/articles/${article.id}`);
+      if (controller.signal.aborted) return;
 
-      setSuccess("Article deleted successfully.");
+      const articleData = articleResponse.data;
 
-      // Refresh the current list.
-      const response = await api.get("/api/admin/articles", {
-        params: {
-          search,
-          status,
-          category_id: categoryId,
-          page,
-          limit: 10,
-        },
-      });
+      if (!Array.isArray(articleData.articles)) {
+        throw new Error("INVALID_RESPONSE");
+      }
 
-      setArticles(response.data.articles || []);
+      setArticles(articleData.articles);
 
-      const pagination = response.data.pagination || {};
+      const pagination = articleData.pagination || {};
+
       setTotalPages(
-        Number(pagination.totalPages) ||
         Math.max(
           1,
-          Math.ceil((Number(pagination.total) || 0) / 10)
+          Number(pagination.totalPages) ||
+            Math.ceil((Number(pagination.total) || 0) / 10)
         )
       );
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Unable to delete article."
+
+      setCategories(
+        Array.isArray(categoryResponse.data.categories)
+          ? categoryResponse.data.categories
+          : []
       );
+    } catch (err) {
+      if (err.code === "ERR_CANCELED") return;
+
+      if (!controller.signal.aborted) {
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          setError("You are not authorized to access article management.");
+        } else if (err.response?.status >= 500) {
+          setError("Server error. Please try again later.");
+        } else if (
+          err.code === "ECONNABORTED" ||
+          err.code === "ETIMEDOUT"
+        ) {
+          setError("Request timed out. Please try again.");
+        } else {
+          setError("Unable to load articles. Please try again.");
+        }
+
+        setArticles([]);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   };
+
+  loadData();
+
+  return () => controller.abort();
+}, [search, status, categoryId, page, retryKey]);
+
+ const handleDelete = async (article) => {
+  if (deletingId !== null) return;
+
+  const confirmed = window.confirm(
+    `Are you sure you want to delete "${article.title}"?`
+  );
+
+  if (!confirmed) return;
+
+  setDeletingId(article.id);
+  setError("");
+  setSuccess("");
+
+  try {
+    await api.delete(`/api/admin/articles/${article.id}`);
+
+    setSuccess("Article deleted successfully.");
+
+    setArticles((previous) =>
+      previous.filter((item) => item.id !== article.id)
+    );
+
+    // If the last article on this page was deleted,
+    // move to the previous page.
+    if (articles.length === 1 && page > 1) {
+      setPage((previous) => previous - 1);
+    } else {
+      setRetryKey((previous) => previous + 1);
+    }
+  } catch (err) {
+    if (err.response?.status === 401 || err.response?.status === 403) {
+      setError("You are not authorized to delete articles.");
+    } else if (err.response?.status === 404) {
+      setError("Article not found. Refresh the list.");
+      setRetryKey((previous) => previous + 1);
+    } else if (err.response?.status >= 500) {
+      setError("Server error. Please try again later.");
+    } else {
+      setError("Unable to delete article. Please try again.");
+    }
+  } finally {
+    setDeletingId(null);
+  }
+};
 
   return (
     <div className="admin-articles-page">
@@ -171,14 +197,28 @@ function AdminArticles() {
 
         </div>
 
-        {error && (
-          <div className="user-message error-message">{error}</div>
-        )}
+      {error && (
+  <div className="user-message error-message" role="alert">
+    <p>{error}</p>
 
-        {success && (
-          <div className="user-message success-message">{success}</div>
-        )}
+    <button
+      type="button"
+      onClick={() => setRetryKey((previous) => previous + 1)}
+      disabled={loading}
+    >
+      Retry
+    </button>
+  </div>
+)}
 
+       {success && (
+  <div
+    className="user-message success-message"
+    role="status"
+  >
+    {success}
+  </div>
+)}
         {/* Article List */}
         <div className="admin-articles-container">
 

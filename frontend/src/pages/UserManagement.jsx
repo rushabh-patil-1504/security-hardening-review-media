@@ -17,13 +17,18 @@ function UserManagement() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
+  const [processingUserId, setProcessingUserId] = useState(null);
+
   // Incrementing this triggers a refetch of the current page
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
 
     const loadUsers = async () => {
+      setLoading(true);
+      setError("");
+
       try {
         const response = await api.get("/api/admin/users", {
           params: {
@@ -33,32 +38,44 @@ function UserManagement() {
             page,
             limit: 10,
           },
+          signal: controller.signal,
         });
 
-        if (ignore) return;
+        if (controller.signal.aborted) return;
 
         const data = response.data;
 
-        setUsers(data.users || []);
-        setError("");
+        if (!Array.isArray(data.users)) {
+          throw new Error("INVALID_RESPONSE");
+        }
+
+        setUsers(data.users);
 
         const pagination = data.pagination || {};
 
         setTotalPages(
-          Number(pagination.totalPages) ||
-          Math.max(1, Math.ceil((Number(pagination.total) || 0) / 10))
+          Math.max(
+            1,
+            Number(pagination.totalPages) ||
+              Math.ceil((Number(pagination.total) || 0) / 10)
+          )
         );
       } catch (err) {
-        if (ignore) return;
+        if (err.code === "ERR_CANCELED") return;
 
-        console.error("User fetch error:", err);
+        if (!controller.signal.aborted) {
+          if (err.response?.status === 401 || err.response?.status === 403) {
+            setError("You are not authorized to access user management.");
+          } else if (err.response?.status >= 500) {
+            setError("Server error. Please try again later.");
+          } else {
+            setError("Unable to load users. Please try again.");
+          }
 
-        setError(
-          err.response?.data?.message ||
-          "યુઝર્સ લોડ કરવામાં સમસ્યા આવી."
-        );
+          setUsers([]);
+        }
       } finally {
-        if (!ignore) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -66,9 +83,7 @@ function UserManagement() {
 
     loadUsers();
 
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, [search, role, status, page, refreshKey]);
 
   const refetchUsers = () => {
@@ -82,6 +97,7 @@ function UserManagement() {
   };
 
   const handleRoleChange = async (userId, newRole) => {
+    if (processingUserId !== null) return;
     if (!newRole) return;
 
     const confirmed = window.confirm(
@@ -89,6 +105,8 @@ function UserManagement() {
     );
 
     if (!confirmed) return;
+
+    setProcessingUserId(userId);
 
     try {
       setError("");
@@ -101,14 +119,23 @@ function UserManagement() {
       setSuccess("User role updated successfully.");
       refetchUsers();
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Unable to update user role."
-      );
+      if (err.response?.status === 401 || err.response?.status === 403) {
+        setError("You are not authorized to change user roles.");
+      } else if (err.response?.status === 404) {
+        setError("User not found.");
+      } else if (err.response?.status >= 500) {
+        setError("Server error. Please try again later.");
+      } else {
+        setError("Unable to update user role. Please try again.");
+      }
+    } finally {
+      setProcessingUserId(null);
     }
   };
 
   const handleStatusChange = async (selectedUser) => {
+    if (processingUserId !== null) return;
+
     const newStatus = !selectedUser.is_active;
 
     const confirmed = window.confirm(
@@ -118,6 +145,8 @@ function UserManagement() {
     );
 
     if (!confirmed) return;
+
+    setProcessingUserId(selectedUser.id);
 
     try {
       setError("");
@@ -140,6 +169,8 @@ function UserManagement() {
         err.response?.data?.message ||
         "Unable to update user status."
       );
+    } finally {
+      setProcessingUserId(null);
     }
   };
 
@@ -205,13 +236,13 @@ function UserManagement() {
         </div>
 
         {error && (
-          <div className="user-message error-message">
+          <div className="user-message error-message" role="alert">
             {error}
           </div>
         )}
 
         {success && (
-          <div className="user-message success-message">
+          <div className="user-message success-message" role="status">
             {success}
           </div>
         )}
@@ -284,7 +315,9 @@ function UserManagement() {
                         <select
                           className="role-select"
                           value={item.role}
-                          disabled={isCurrentUser}
+                          disabled={
+                            isCurrentUser || processingUserId !== null
+                          }
                           onChange={(e) =>
                             handleRoleChange(
                               item.id,
@@ -305,7 +338,9 @@ function UserManagement() {
                               ? "deactivate-btn"
                               : "activate-btn"
                           }`}
-                          disabled={isCurrentUser}
+                          disabled={
+                            isCurrentUser || processingUserId !== null
+                          }
                           onClick={() => handleStatusChange(item)}
                         >
                           {item.is_active

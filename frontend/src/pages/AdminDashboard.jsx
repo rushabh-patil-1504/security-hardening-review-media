@@ -6,38 +6,59 @@ function AdminDashboard() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
 
-  useEffect(() => {
-    let ignore = false;
+ useEffect(() => {
+  const controller = new AbortController();
 
-    const fetchStats = async () => {
-      try {
-        const response = await api.get("/api/admin/stats");
+  const fetchStats = async () => {
+    setLoading(true);
+    setError("");
 
-        if (!ignore) {
-          setStats(response.data.stats);
-        }
-      } catch (err) {
-        if (!ignore) {
-          console.error("Dashboard error:", err);
-          setError(
-            err.response?.data?.message ||
-            "ડેશબોર્ડ લોડ કરવામાં સમસ્યા આવી."
-          );
-        }
-      } finally {
-        if (!ignore) {
-          setLoading(false);
-        }
+    try {
+      const response = await api.get("/api/admin/stats", {
+        signal: controller.signal,
+      });
+
+      if (!response.data?.success || !response.data?.stats) {
+        throw new Error("INVALID_RESPONSE");
       }
-    };
 
-    fetchStats();
+      if (!controller.signal.aborted) {
+        setStats(response.data.stats);
+      }
+    } catch (err) {
+      if (err.code === "ERR_CANCELED") return;
 
-    return () => {
-      ignore = true;
-    };
-  }, []);
+      if (!controller.signal.aborted) {
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          setError("તમને એડમિન ડેશબોર્ડ જોવાની પરવાનગી નથી.");
+        } else if (err.response?.status >= 500) {
+          setError("સર્વર સમસ્યા છે. થોડા સમય પછી ફરી પ્રયાસ કરો.");
+        } else if (
+          err.code === "ECONNABORTED" ||
+          err.code === "ETIMEDOUT"
+        ) {
+          setError("વિનંતીનો સમય પૂરો થયો. ફરી પ્રયાસ કરો.");
+        } else {
+          setError("ડેશબોર્ડ લોડ કરવામાં સમસ્યા આવી. ફરી પ્રયાસ કરો.");
+        }
+
+        setStats(null);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  };
+
+  fetchStats();
+
+  return () => {
+    controller.abort();
+  };
+}, [retryKey]);
 
   const cards = stats
     ? [
@@ -53,8 +74,13 @@ function AdminDashboard() {
     : [];
 
   if (loading) {
-    return <div className="container admin-loading">Loading dashboard...</div>;
-  }
+  return (
+    <div className="container admin-loading" role="status">
+      <span className="loading-spinner"></span>
+      <p>ડેશબોર્ડ લોડ થઈ રહ્યું છે...</p>
+    </div>
+  );
+}
 
   return (
     <div className="admin-dashboard">
@@ -68,8 +94,19 @@ function AdminDashboard() {
           </div>
         </div>
 
-        {error && <div className="auth-error">{error}</div>}
+        {error && (
+  <div className="auth-error" role="alert">
+    <p>{error}</p>
 
+    <button
+      type="button"
+      className="dashboard-btn"
+      onClick={() => setRetryKey((previous) => previous + 1)}
+    >
+      ફરી પ્રયાસ કરો
+    </button>
+  </div>
+)}
         {stats && (
           <>
             <div className="admin-stats-grid">
