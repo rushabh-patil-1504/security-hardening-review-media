@@ -62,8 +62,20 @@ The objective of this security review was to identify, assess and mitigate commo
 9. Added centralized application logging.
 10. Configured health monitoring and deployment rollback procedures.
 
-## 6. Conclusion
+## 6. Assessment Limitations
+
+The following limitations were identified during the security assessment:
+
+1. Server-Side Request Forgery (SSRF) was not fully assessed.
+2. Railway automated database backups and point-in-time recovery were unavailable under the current hosting plan.
+3. A manual database backup and actual database restoration test were not performed.
+4. The security assessment was limited to the implemented application features and the tests documented in this report.
+
+Further security testing, backup verification, and periodic dependency monitoring are recommended before and after production release.
+
+## 7. Conclusion
 
 The Gujarati News Portal underwent security hardening and functional security testing. The tested security controls passed their respective checks, and the backend dependency audit reported zero known vulnerabilities after remediation.
 
 Further security assessment is recommended before production release.
+

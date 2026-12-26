@@ -65,6 +65,20 @@ This report documents the security vulnerabilities identified during the applica
 - **Test:** Checked response headers and application logs.
 - **Result:** Request tracking and structured logging worked.
 
+### Fix 9: Input Validation
+- **Severity:** Medium
+- **Issue:** Invalid or unexpected user input could affect application behavior.
+- **Fix:** Implemented request validation using express-validator.
+- **Test:** Submitted invalid email addresses, missing fields and invalid request values.
+- **Result:** Invalid requests were rejected by backend validation.
+
+### Fix 10: Secure Database Connection
+- **Severity:** High
+- **Issue:** Database connections require secure transport and certificate verification.
+- **Fix:** Configured MySQL SSL using the Railway CA certificate.
+- **Test:** Verified successful database connectivity through the production health endpoint.
+- **Result:** The application connected successfully using SSL certificate verification.
+
 ## 3. Test Summary
 
 | Test | Result |
@@ -79,5 +93,19 @@ This report documents the security vulnerabilities identified during the applica
 | Backend npm audit | 0 vulnerabilities |
 | Frontend npm audit | 0 vulnerabilities |
 
-## 4. Conclusion
+## 4. Security Evidence and Limitations
+
+The security assessment included manual Postman API testing, automated Jest testing, frontend and backend dependency auditing, and production deployment verification.
+
+Recorded results:
+- Backend Jest tests: 3/3 passed.
+- Backend dependency audit: 0 vulnerabilities.
+- Frontend dependency audit: 0 vulnerabilities.
+- Authentication and authorization tests: Passed.
+- XSS and SQL injection tests: Passed.
+- Idempotency tests: Passed.
+
+The results apply to the tested application version and dependency state. They do not guarantee that the application is free from all vulnerabilities. SSRF remains unassessed, and database backup restoration has not been verified.
+
+## 5. Conclusion
 The implemented security controls were verified through manual API testing, automated Jest tests and dependency auditing. The tested fixes improved authentication, authorization, input handling, retry safety, logging and dependency security.
